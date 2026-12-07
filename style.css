@@ -626,11 +626,28 @@ body[data-stage] .find input {
 }
 
 nav {
+  display: grid;
+}
+
+/* Both rows share one cell, so opening the nested row never changes the card's height. */
+.nav-row {
+  grid-area: 1 / 1;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 4px;
+  transition: opacity 0.22s, transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s;
 }
+
+.nav-row[inert] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.18s, transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s 0.28s;
+}
+
+.nav-main[inert] { transform: translateX(-14px); }
+.nav-logs[inert] { transform: translateX(14px); }
 
 .icon-button {
   position: relative;
@@ -742,6 +759,8 @@ nav {
 .icon-button[data-brand="spotify"] { --brand-tint: #86cfa3; }
 .icon-button[data-brand="xbox"]    { --brand-tint: #a3c58c; }
 .icon-button[data-brand="lastfm"]  { --brand-tint: #d58b9e; }
+.icon-button[data-brand="statsfm"] { --brand-tint: #8fd3c0; }
+.icon-button[data-brand="letterboxd"] { --brand-tint: #e5b98a; }
 
 .icon-button[data-brand] svg {
   color: var(--muted);

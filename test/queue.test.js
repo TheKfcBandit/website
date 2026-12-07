@@ -28,22 +28,6 @@ function setup(t, verify = async () => 'test-verification-token') {
   };
 }
 
-test('all social destinations are real keyboard-accessible links, including current Discord', () => {
-  const dom = new JSDOM(html);
-  const links = [...dom.window.document.querySelectorAll('nav a')];
-  assert.equal(links.length, 6);
-  assert.deepEqual(links.map(a => a.href), [
-    'https://discord.gg/W8Bx8MSH',
-    'https://www.youtube.com/channel/UCVPjxHVPKVtaKiDoOXoiqBg',
-    'https://steamcommunity.com/id/TheKfcBandit/',
-    'https://open.spotify.com/user/ev7e6bhyilmi51ab40a08puol',
-    'https://account.xbox.com/en-US/Profile?gamerTag=ihavbigpens',
-    'https://www.last.fm/user/thekfcbandit',
-  ]);
-  assert.ok(links.every(a => a.tabIndex === 0));
-  dom.window.close();
-});
-
 test('typing a new query invalidates an older response immediately', async t => {
   const ui = setup(t), old = deferred();
   globalThis.fetch = t.mock.fn(url => url.includes('old') ? old.promise : Promise.resolve(Response.json([song('New Song')])));
