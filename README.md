@@ -5,7 +5,10 @@ Canvas UI Glass Object. The card, glow, floating motion, and pointer tilt share
 one projection; the text and controls remain native HTML so links, keyboard
 navigation, text selection, and Spotify search keep working normally.
 
-- All six social destinations match `main`, including Discord's `W8Bx8MSH` invite.
+- Discord, YouTube, Steam, Spotify, and Xbox sit in the main social row. The `…`
+  button swaps in a nested row with Last.fm, stats.fm, and Letterboxd; the back
+  arrow or Escape returns. Profile URLs live only in `index.html` and are not
+  pinned by tests, so changing an invite never blocks a deploy.
 - Magnetic social hover, cursor glow, press animation, presence, and music remain.
 - Visitors can search Spotify, select with the mouse or arrow keys, and add a song
   to the owner's queue while listening is active. Escape closes the picker.
@@ -63,8 +66,8 @@ Pages Functions are compiled from the root `functions/` directory. If using
 Cloudflare's Git integration, set the build command to `npm run build` and output
 directory to `dist`. Committed root assets also remain usable by the existing
 zero-build integration. `_routes.json` limits Function invocation to `/api/*`.
-Pushes to `codex/**` run the checks and deploy a preview for that branch on the
-same Pages project. Production continues to deploy from `main`.
+Pushes to `codex/**` or `claude/**` run the checks and deploy a preview for that
+branch on the same Pages project. Production continues to deploy from `main`.
 
 Queue, note, and search cooldowns use the `RATE_LIMITS` Durable Object binding,
 so separate Pages instances share the same per-visitor limits. The limiter is a
@@ -90,7 +93,7 @@ the workflow. See [Pages Durable Object bindings](https://developers.cloudflare.
 ## Release review
 
 Before merging changes, review the Pages preview, including the social hover
-effects, phone-sized layout, expanded song search, flip, note form, and reduced-motion behavior. On a GPU
+effects, the nested profile row, phone-sized layout, expanded song search, flip, note form, and reduced-motion behavior. On a GPU
 browser, `document.body.dataset.stage` reports `webgpu` or `webgl2` after the mesh
 loads. If absent, the HTML fallback is active. A real queue addition needs the
 configured Spotify/Turnstile environment and active playback; mocked tests do

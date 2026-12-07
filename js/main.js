@@ -7,11 +7,14 @@ import { initCard } from "./card.js";
 import { initQueue } from "./queue.js";
 import { initFlip } from "./flip.js";
 import { initNote } from "./note.js";
+import { initSocials } from "./socials.js";
 
 const card = document.querySelector(".card");
 const canvas = document.getElementById("glow");
 const stage = document.getElementById("stage");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
+initSocials(document.querySelector("nav"));
 
 let stopGlow = null;
 let slab = null;
