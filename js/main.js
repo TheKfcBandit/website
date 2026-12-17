@@ -8,6 +8,7 @@ import { initQueue } from "./queue.js";
 import { initFlip } from "./flip.js";
 import { initNote } from "./note.js";
 import { initSocials } from "./socials.js";
+import { initMotion } from "./motion.js";
 
 const card = document.querySelector(".card");
 const canvas = document.getElementById("glow");
@@ -62,6 +63,11 @@ card.addEventListener("pointermove", e => {
 card.addEventListener("pointerleave", () => {
   hoverRect = null;
   slab?.setTilt(0, 0);
+});
+
+const motion = initMotion({
+  enabled: () => !!slab && !reduced.matches && !card.hasAttribute("data-flipping") && !hoverRect,
+  onTilt: (x, y) => slab?.setTilt(x, y),
 });
 
 const magnets = new Map();
@@ -167,6 +173,7 @@ initFlip(card, {
   onStart(back) {
     hoverRect = null;
     slab?.setTilt(0, 0);
+    motion?.reset();
     resetMagnets();
     if (back) queue.close(); else note.cancel();
   },
