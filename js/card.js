@@ -26,6 +26,7 @@ export async function initCard(canvas, card, onFailure = () => {}) {
   let tiltY = 0;
   let targetX = 0;
   let targetY = 0;
+  let sway = { rx: 0, ry: 0, dx: 0, dy: 0 };
   let flip = 0;
   let last = 0;
   let stopped = false;
@@ -96,7 +97,8 @@ export async function initCard(canvas, card, onFailure = () => {}) {
     const k = 1 - Math.exp(-10 * dt);
     tiltX += (targetX - tiltX) * k;
     tiltY += (targetY - tiltY) * k;
-    scene.setTilt("card", -tiltX * RAD, tiltY * RAD);
+    const unit = scene.pxPerUnit || 1;
+    scene.setTilt("card", -(tiltX + sway.rx) * RAD, (tiltY + sway.ry) * RAD, sway.dx / unit, -sway.dy / unit);
     scene.setFlip("card", flip * RAD);
     scene.scene.updateMatrixWorld();
 
@@ -159,6 +161,10 @@ export async function initCard(canvas, card, onFailure = () => {}) {
     setTilt(x, y) {
       targetX = x;
       targetY = y;
+    },
+    // Unsmoothed lean (degrees) and offset (CSS px) from phone motion, on top of the hover tilt.
+    setSway(rx, ry, dx, dy) {
+      sway = { rx, ry, dx, dy };
     },
     setHue(hue) {
       scene.setBackgroundUniform("u_hue", hue);

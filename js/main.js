@@ -47,8 +47,8 @@ setInterval(() => glow()?.setHue(hourHue()), 60000);
 
 let hoverRect = null;
 
-card.addEventListener("pointerenter", () => {
-  hoverRect = card.getBoundingClientRect();
+card.addEventListener("pointerenter", e => {
+  if (e.pointerType === "mouse") hoverRect = card.getBoundingClientRect();
 });
 
 card.addEventListener("pointermove", e => {
@@ -66,8 +66,8 @@ card.addEventListener("pointerleave", () => {
 });
 
 const motion = initMotion({
-  enabled: () => !!slab && !reduced.matches && !card.hasAttribute("data-flipping") && !hoverRect,
-  onTilt: (x, y) => slab?.setTilt(x, y),
+  enabled: () => !!slab && !reduced.matches && !card.hasAttribute("data-flipping"),
+  onSway: (rx, ry, dx, dy) => slab?.setSway(rx, ry, dx, dy),
 });
 
 const magnets = new Map();

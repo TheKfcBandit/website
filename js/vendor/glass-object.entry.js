@@ -535,9 +535,11 @@ export async function createGlassScene(elements, options = {}) {
     add,
     update,
     setBackgroundUniform,
-    setTilt(id, rx, ry) {
+    setTilt(id, rx, ry, x = 0, y = 0) {
       const node = nodes.get(id);
-      if (node) node.tilt.rotation.set(rx, ry, 0);
+      if (!node) return;
+      node.tilt.rotation.set(rx, ry, 0);
+      node.tilt.position.set(x, y, 0);
     },
     setFlip(id, angle) {
       const node = nodes.get(id);
