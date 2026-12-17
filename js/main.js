@@ -8,6 +8,7 @@ import { initQueue } from "./queue.js";
 import { initFlip } from "./flip.js";
 import { initNote } from "./note.js";
 import { initSocials } from "./socials.js";
+import { initMotion } from "./motion.js";
 
 const card = document.querySelector(".card");
 const canvas = document.getElementById("glow");
@@ -46,8 +47,8 @@ setInterval(() => glow()?.setHue(hourHue()), 60000);
 
 let hoverRect = null;
 
-card.addEventListener("pointerenter", () => {
-  hoverRect = card.getBoundingClientRect();
+card.addEventListener("pointerenter", e => {
+  if (e.pointerType === "mouse") hoverRect = card.getBoundingClientRect();
 });
 
 card.addEventListener("pointermove", e => {
@@ -62,6 +63,12 @@ card.addEventListener("pointermove", e => {
 card.addEventListener("pointerleave", () => {
   hoverRect = null;
   slab?.setTilt(0, 0);
+});
+
+// Phones and tablets only: desktops keep the mouse hover tilt.
+const motion = !matchMedia("(pointer: coarse)").matches ? null : initMotion({
+  enabled: () => !!slab && !reduced.matches && !card.hasAttribute("data-flipping"),
+  onSway: (rx, ry, rz, dx, dy) => slab?.setSway(rx, ry, rz, dx, dy),
 });
 
 const magnets = new Map();
@@ -167,6 +174,7 @@ initFlip(card, {
   onStart(back) {
     hoverRect = null;
     slab?.setTilt(0, 0);
+    motion?.reset();
     resetMagnets();
     if (back) queue.close(); else note.cancel();
   },
