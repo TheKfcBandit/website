@@ -59,12 +59,29 @@ test('pushing the phone sideways leaves the card behind, within limits', () => {
   s.accelerate(4, 0); // phone accelerates to the right
   let x = 0;
   for (let i = 0; i < 6; i++) x = s.step(1 / 60).dx;
-  assert.ok(x < -3, `card drifts left on screen, got ${x}`);
+  assert.ok(x < -1, `card drifts left on screen, got ${x}`);
   s.accelerate(0, 30);
-  for (let i = 0; i < 30; i++) assert.ok(Math.abs(s.step(1 / 60).dy) <= 28);
+  for (let i = 0; i < 30; i++) assert.ok(Math.abs(s.step(1 / 60).dy) < 22);
   s.accelerate(0, 0);
   for (let i = 0; i < 600; i++) s.step(1 / 60);
   assert.equal(s.moving, false);
+});
+
+test('resistance grows toward the edges instead of snapping to them', () => {
+  const peakFor = deg => {
+    const s = createSway();
+    s.orient(0, 0);
+    let peak = 0;
+    for (let i = 0; i < 300; i++) {
+      s.orient(0, deg * Math.min(1, i / 12));
+      peak = Math.max(peak, Math.abs(s.step(1 / 60).ry));
+    }
+    return peak;
+  };
+  const small = peakFor(5), medium = peakFor(20), large = peakFor(90);
+  assert.ok(small > 0.5, `small turns still float, got ${small}`);
+  assert.ok(medium / 20 < small / 5, 'bigger turns meet more resistance');
+  assert.ok(large < 9, `the limit is approached, not hit, got ${large}`);
 });
 
 test('a sensor wrap near vertical does not fling the card', () => {

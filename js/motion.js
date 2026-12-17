@@ -1,11 +1,14 @@
 // Make the card drag behind the phone: it hangs on a soft spring, so when the
 // phone turns or moves, the card lags, overshoots a little and settles back.
 
-const TURN = { stiffness: 60, damping: 5, max: 14 };              // card lean, degrees
-const SHIFT = { stiffness: 80, damping: 7, max: 28, gain: 450 };  // card offset, px; gain turns m/s² into push
+// Each spring stiffens as it stretches (reach: where resistance has doubled), and what is
+// shown eases into its limit, so small motions float freely but the edges are hard to hit.
+const TURN = { stiffness: 14, damping: 4.2, reach: 10, gain: 0.45, max: 9 };       // lean, degrees
+const SHIFT = { stiffness: 22, damping: 4.5, reach: 14, push: 160, max: 22 };      // offset, px
 const STEP = 1 / 120;
 
-const clamp = (v, max) => Math.max(-max, Math.min(max, v));
+const resist = (x, reach) => x * (1 + (x / reach) ** 2);
+const ease = (v, max) => max * Math.tanh(v / max);
 
 // Device x/y onto the screen as it is currently rotated. Returns [right, up].
 export function toScreen(x, y, angle) {
@@ -54,14 +57,14 @@ export function createSway() {
       for (let left = Math.min(dt, 0.1); left > 1e-6; left -= STEP) {
         const h = Math.min(STEP, left);
         if (phone) {
-          card.vp += ((phone.pitch - card.pitch) * TURN.stiffness - card.vp * TURN.damping) * h;
-          card.vr += ((phone.roll - card.roll) * TURN.stiffness - card.vr * TURN.damping) * h;
+          card.vp += (resist(phone.pitch - card.pitch, TURN.reach) * TURN.stiffness - card.vp * TURN.damping) * h;
+          card.vr += (resist(phone.roll - card.roll, TURN.reach) * TURN.stiffness - card.vr * TURN.damping) * h;
           card.pitch += card.vp * h;
           card.roll += card.vr * h;
         }
         // A mass on a spring inside the phone: pushing the phone one way leaves the card behind.
-        shift.vx += (-shift.x * SHIFT.stiffness - shift.vx * SHIFT.damping - accel[0] * SHIFT.gain) * h;
-        shift.vy += (-shift.y * SHIFT.stiffness - shift.vy * SHIFT.damping - accel[1] * SHIFT.gain) * h;
+        shift.vx += (-resist(shift.x, SHIFT.reach) * SHIFT.stiffness - shift.vx * SHIFT.damping - accel[0] * SHIFT.push) * h;
+        shift.vy += (-resist(shift.y, SHIFT.reach) * SHIFT.stiffness - shift.vy * SHIFT.damping - accel[1] * SHIFT.push) * h;
         shift.x += shift.vx * h;
         shift.y += shift.vy * h;
       }
@@ -70,11 +73,11 @@ export function createSway() {
       return {
         // Lean relative to the screen, in the card's setTilt convention
         // (positive rx tips the top away, positive ry the right edge away).
-        rx: clamp(-lagPitch, TURN.max),
-        ry: clamp(lagRoll, TURN.max),
+        rx: ease(-lagPitch * TURN.gain, TURN.max),
+        ry: ease(lagRoll * TURN.gain, TURN.max),
         // Offset in CSS pixels (y down).
-        dx: clamp(shift.x, SHIFT.max),
-        dy: clamp(-shift.y, SHIFT.max),
+        dx: ease(shift.x, SHIFT.max),
+        dy: ease(-shift.y, SHIFT.max),
       };
     },
     get moving() {
