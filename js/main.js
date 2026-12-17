@@ -65,7 +65,8 @@ card.addEventListener("pointerleave", () => {
   slab?.setTilt(0, 0);
 });
 
-const motion = initMotion({
+// Phones and tablets only: desktops keep the mouse hover tilt.
+const motion = !matchMedia("(pointer: coarse)").matches ? null : initMotion({
   enabled: () => !!slab && !reduced.matches && !card.hasAttribute("data-flipping"),
   onSway: (rx, ry, rz, dx, dy) => slab?.setSway(rx, ry, rz, dx, dy),
 });
