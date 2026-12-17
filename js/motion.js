@@ -1,12 +1,16 @@
-// Make the card drag behind the phone: it hangs on a soft spring, so when the
-// phone turns or moves, the card lags, overshoots a little and settles back.
+// Make the card drag behind the phone, as if it were floating in oil: when the
+// phone turns, twists or moves, the card lags behind and eases back without rebounding.
 
-// Each spring stiffens as it stretches (reach: where resistance has doubled), and what is
-// shown eases into its limit, so small motions float freely but the edges are hard to hit.
-const TURN = { stiffness: 14, damping: 4.2, reach: 10, gain: 0.45, max: 9 };       // lean, degrees
-const SHIFT = { stiffness: 22, damping: 4.5, reach: 14, push: 160, max: 22 };      // offset, px
+// Springs are overdamped (no bounce) and stiffen as they stretch (reach: where the
+// resistance has doubled); what is shown eases into its limit, so small motions
+// float freely but the edges are hard to reach.
+const TURN = { stiffness: 9, damping: 7.5, reach: 6, gain: 0.4, max: 10 };    // lean, degrees
+const TWIST = { stiffness: 9, damping: 7.5, reach: 10, gain: 0.35, max: 5 };   // in-plane spin, degrees
+const SHIFT = { stiffness: 16, damping: 9, reach: 14, push: 140, max: 20 };    // offset, px
 const STEP = 1 / 120;
+const GLITCH = 25; // degrees in one reading: a sensor jump, not a real turn
 
+const RAD = Math.PI / 180;
 const resist = (x, reach) => x * (1 + (x / reach) ** 2);
 const ease = (v, max) => max * Math.tanh(v / max);
 
@@ -20,70 +24,95 @@ export function toScreen(x, y, angle) {
   }
 }
 
-const unwrap = d => (d > 180 ? d - 360 : d < -180 ? d + 360 : d);
+// Device-to-world rotation for deviceorientation angles (Z-X'-Y'').
+export function orientationMatrix(alpha, beta, gamma) {
+  const [ca, sa] = [Math.cos(alpha * RAD), Math.sin(alpha * RAD)];
+  const [cb, sb] = [Math.cos(beta * RAD), Math.sin(beta * RAD)];
+  const [cg, sg] = [Math.cos(gamma * RAD), Math.sin(gamma * RAD)];
+  return [
+    ca * cg - sa * sb * sg, -sa * cb, ca * sg + sa * sb * cg,
+    sa * cg + ca * sb * sg, ca * cb, sa * sg - ca * sb * cg,
+    -cb * sg, sb, cb * cg,
+  ];
+}
+
+// How far the phone turned between two readings, about its own x, y and z axes, in degrees,
+// or null for a turn too large to be real motion. Working from whole rotations avoids the
+// Euler angles' wild swings when the phone is upright.
+export function turnBetween(a, b) {
+  // d = aᵀ·b, the turn expressed in the phone's earlier frame.
+  const d = (i, j) => a[i] * b[j] + a[3 + i] * b[3 + j] + a[6 + i] * b[6 + j];
+  if ((d(0, 0) + d(1, 1) + d(2, 2) - 1) / 2 < Math.cos(GLITCH * RAD)) return null;
+  return [
+    (d(2, 1) - d(1, 2)) / 2 / RAD,
+    (d(0, 2) - d(2, 0)) / 2 / RAD,
+    (d(1, 0) - d(0, 1)) / 2 / RAD,
+  ];
+}
+
+// Damping rises with the spring's local stiffness, so it stays overdamped even when stretched.
+const thick = (x, reach) => Math.sqrt(1 + 3 * (x / reach) ** 2);
+
+function spring(s, target, c, h) {
+  const gap = target - s.x;
+  s.v += (resist(gap, c.reach) * c.stiffness - s.v * c.damping * thick(gap, c.reach)) * h;
+  s.x += s.v * h;
+}
 
 export function createSway() {
-  let phone = null;                                  // where the phone points, unwrapped
-  let card = { pitch: 0, roll: 0, vp: 0, vr: 0 };    // where the card points, following on a spring
-  let shift = { x: 0, y: 0, vx: 0, vy: 0 };          // card offset inside the phone
-  let accel = [0, 0];
+  // The phone's turns, summed, and the card's, following on springs; the gap is the lag.
+  let phone, card, shift, accel;
+  const reset = () => {
+    phone = { pitch: 0, roll: 0, twist: 0 };
+    card = { pitch: { x: 0, v: 0 }, roll: { x: 0, v: 0 }, twist: { x: 0, v: 0 } };
+    shift = { x: { x: 0, v: 0 }, y: { x: 0, v: 0 } };
+    accel = [0, 0];
+  };
+  reset();
 
   return {
-    orient(pitch, roll) {
-      if (!phone) {
-        phone = { pitch, roll };
-        card = { pitch, roll, vp: 0, vr: 0 };
-        return;
-      }
-      const dp = unwrap(pitch - phone.pitch), dr = unwrap(roll - phone.roll);
-      // A jump this large is the sensor flipping axes near vertical, not a real turn.
-      if (Math.abs(dp) > 60 || Math.abs(dr) > 60) {
-        card.pitch += dp;
-        card.roll += dr;
-      }
-      phone.pitch += dp;
-      phone.roll += dr;
+    // Turns about the screen's right, up and out-of-screen axes, in degrees.
+    turn(pitch, roll, twist) {
+      phone.pitch += pitch;
+      phone.roll += roll;
+      phone.twist += twist;
     },
     accelerate(right, up) {
       accel = [right, up];
     },
-    reset() {
-      phone = null;
-      card = { pitch: 0, roll: 0, vp: 0, vr: 0 };
-      shift = { x: 0, y: 0, vx: 0, vy: 0 };
-      accel = [0, 0];
-    },
+    reset,
     step(dt) {
       for (let left = Math.min(dt, 0.1); left > 1e-6; left -= STEP) {
         const h = Math.min(STEP, left);
-        if (phone) {
-          card.vp += (resist(phone.pitch - card.pitch, TURN.reach) * TURN.stiffness - card.vp * TURN.damping) * h;
-          card.vr += (resist(phone.roll - card.roll, TURN.reach) * TURN.stiffness - card.vr * TURN.damping) * h;
-          card.pitch += card.vp * h;
-          card.roll += card.vr * h;
-        }
+        spring(card.pitch, phone.pitch, TURN, h);
+        spring(card.roll, phone.roll, TURN, h);
+        spring(card.twist, phone.twist, TWIST, h);
         // A mass on a spring inside the phone: pushing the phone one way leaves the card behind.
-        shift.vx += (-resist(shift.x, SHIFT.reach) * SHIFT.stiffness - shift.vx * SHIFT.damping - accel[0] * SHIFT.push) * h;
-        shift.vy += (-resist(shift.y, SHIFT.reach) * SHIFT.stiffness - shift.vy * SHIFT.damping - accel[1] * SHIFT.push) * h;
-        shift.x += shift.vx * h;
-        shift.y += shift.vy * h;
+        for (const [s, a] of [[shift.x, accel[0]], [shift.y, accel[1]]]) {
+          s.v += (-resist(s.x, SHIFT.reach) * SHIFT.stiffness - s.v * SHIFT.damping * thick(s.x, SHIFT.reach) - a * SHIFT.push) * h;
+          s.x += s.v * h;
+        }
       }
-      const lagPitch = phone ? card.pitch - phone.pitch : 0;
-      const lagRoll = phone ? card.roll - phone.roll : 0;
+      // Keep the sums small; only the gap matters.
+      for (const k of ["pitch", "roll", "twist"]) {
+        const base = phone[k];
+        phone[k] = 0;
+        card[k].x -= base;
+      }
       return {
-        // Lean relative to the screen, in the card's setTilt convention
-        // (positive rx tips the top away, positive ry the right edge away).
-        rx: ease(-lagPitch * TURN.gain, TURN.max),
-        ry: ease(lagRoll * TURN.gain, TURN.max),
-        // Offset in CSS pixels (y down).
-        dx: ease(shift.x, SHIFT.max),
-        dy: ease(-shift.y, SHIFT.max),
+        // In the card's setTilt convention: positive rx tips the top away,
+        // positive ry the right edge away, positive rz turns it clockwise.
+        rx: ease(-card.pitch.x * TURN.gain, TURN.max),
+        ry: ease(card.roll.x * TURN.gain, TURN.max),
+        rz: ease(-card.twist.x * TWIST.gain, TWIST.max),
+        dx: ease(shift.x.x, SHIFT.max),
+        dy: ease(-shift.y.x, SHIFT.max),
       };
     },
     get moving() {
-      const lag = phone ? Math.abs(card.pitch - phone.pitch) + Math.abs(card.roll - phone.roll) : 0;
-      return lag + Math.abs(card.vp) + Math.abs(card.vr) + Math.abs(shift.x) + Math.abs(shift.y)
-        + Math.abs(shift.vx) + Math.abs(shift.vy) + Math.abs(accel[0]) + Math.abs(accel[1]) > 0.02;
+      let sum = Math.abs(accel[0]) + Math.abs(accel[1]);
+      for (const s of [card.pitch, card.roll, card.twist, shift.x, shift.y]) sum += Math.abs(s.x) + Math.abs(s.v);
+      return sum > 0.02;
     },
   };
 }
@@ -98,6 +127,7 @@ export function initMotion({ onSway, enabled = () => true, target = globalThis }
   let last = 0;
   let listening = false;
   let accelAt = 0;
+  let previous = null;
 
   const angle = () => target.screen?.orientation?.angle ?? target.orientation ?? 0;
 
@@ -105,15 +135,16 @@ export function initMotion({ onSway, enabled = () => true, target = globalThis }
     frame = 0;
     if (!enabled()) {
       sway.reset();
+      previous = null;
       last = 0;
-      onSway(0, 0, 0, 0);
+      onSway(0, 0, 0, 0, 0);
       return;
     }
     // Stale acceleration (events stopped) should not keep pushing the card.
     if (time - accelAt > 200) sway.accelerate(0, 0);
-    const { rx, ry, dx, dy } = sway.step(last ? (time - last) / 1000 : 0);
+    const { rx, ry, rz, dx, dy } = sway.step(last ? (time - last) / 1000 : 0);
     last = time;
-    onSway(rx, ry, dx, dy);
+    onSway(rx, ry, rz, dx, dy);
     if (sway.moving) frame = target.requestAnimationFrame(tick);
     else last = 0;
   }
@@ -124,11 +155,15 @@ export function initMotion({ onSway, enabled = () => true, target = globalThis }
 
   function orient(e) {
     if (e.beta == null || e.gamma == null) return;
-    // beta turns about the device's x axis, gamma about its y axis.
-    const [pitch, roll] = [e.beta, e.gamma];
-    const [aboutRight, aboutUp] = toScreen(pitch, roll, angle());
-    sway.orient(aboutRight, aboutUp);
-    wake();
+    const m = orientationMatrix(e.alpha ?? 0, e.beta, e.gamma);
+    const turned = previous && turnBetween(previous, m);
+    if (turned) {
+      const [x, y, z] = turned;
+      const [right, up] = toScreen(x, y, angle());
+      sway.turn(right, up, z);
+      wake();
+    }
+    previous = m;
   }
 
   function move(e) {
@@ -146,7 +181,7 @@ export function initMotion({ onSway, enabled = () => true, target = globalThis }
     target.addEventListener("devicemotion", move);
   }
 
-  const controls = { reset() { sway.reset(); } };
+  const controls = { reset() { sway.reset(); previous = null; } };
   const asks = [Orientation, target.DeviceMotionEvent]
     .filter(E => typeof E?.requestPermission === "function");
   if (asks.length) {

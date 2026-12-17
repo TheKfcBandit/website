@@ -14,7 +14,7 @@ Canvas UI Glass Object, MIT + Commons Clause.
 - fix the camera on +Z and derive `fov` from a fixed `focal`, so the projection matches
   `perspective(900px)`; `focus(x, y)` shears the frustum so the axis hits the card centre
 - give each node `anchor > tilt > float > turn > fit`, where the caller drives `tilt`
-  (rotation and an x/y offset) and the two-sided `turn`, and the upstream idle animation drives `float`;
+  (rotation, including in-plane, and an x/y offset) and the two-sided `turn`, and the upstream idle animation drives `float`;
   `nodeMatrix()` returns `tilt x float x turn` so the
   overlay can be positioned without importing three
 - `backgroundUniforms` feed the site's glow on the backdrop plane

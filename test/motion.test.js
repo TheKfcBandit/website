@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { initMotion, createSway, toScreen } from '../js/motion.js';
+import { initMotion, createSway, toScreen, orientationMatrix, turnBetween } from '../js/motion.js';
 
 function fakeWindow({ permission } = {}) {
   const listeners = {};
@@ -30,28 +30,44 @@ function fakeWindow({ permission } = {}) {
   return win;
 }
 
-const peak = (sways, i) => Math.max(...sways.map(s => Math.abs(s[i])));
+// Turn the phone by `deg` over `frames` frames about one axis, then hold; returns every output.
+function sweep(axis, deg, frames = 10, total = 400) {
+  const s = createSway(), out = [];
+  for (let i = 0; i < total; i++) {
+    const d = i < frames ? deg / frames : 0;
+    s.turn(axis === 'pitch' ? d : 0, axis === 'roll' ? d : 0, axis === 'twist' ? d : 0);
+    out.push(s.step(1 / 60));
+  }
+  return { s, out };
+}
 
-test('turning the phone leaves the card lagging behind, then it springs back', () => {
-  const s = createSway();
-  s.orient(40, 0);
-  assert.ok(Object.values(s.step(0.1)).every(v => v === 0));
-  s.orient(60, 0); // top of the phone tips toward you
-  const first = s.step(1 / 60);
-  assert.ok(first.rx > 5, `the card keeps pointing where it was, got ${first.rx}`);
-  let overshoot = 0;
-  for (let i = 0; i < 60; i++) overshoot = Math.min(overshoot, s.step(1 / 60).rx);
-  assert.ok(overshoot < 0, 'it swings past before settling');
-  for (let i = 0; i < 400; i++) s.step(1 / 60);
-  assert.ok(Math.abs(s.step(1 / 60).rx) < 0.05);
+test('turning the phone leaves the card lagging behind, then it eases back without rebounding', () => {
+  const { s, out } = sweep('pitch', 20); // top of the phone tips toward you
+  const rx = out.map(o => o.rx);
+  assert.ok(Math.max(...rx) > 3, 'the card keeps pointing where it was, so its top tips away');
+  assert.ok(Math.min(...rx) > -0.01, 'it never swings past centre');
+  assert.ok(Math.abs(rx.at(-1)) < 0.05);
   assert.equal(s.moving, false);
 });
 
 test('rolling the phone right swings the card the other way', () => {
-  const s = createSway();
-  s.orient(0, 0);
-  s.orient(0, 20); // right edge tips away
-  assert.ok(s.step(1 / 60).ry < -5, 'its right edge comes toward you');
+  const ry = sweep('roll', 20).out.map(o => o.ry);
+  assert.ok(Math.min(...ry) < -3, 'its right edge comes toward you');
+  assert.ok(Math.max(...ry) < 0.01);
+});
+
+test('twisting the phone spins the card a little the other way', () => {
+  const rz = sweep('twist', 20).out.map(o => o.rz); // counter-clockwise twist
+  assert.ok(Math.max(...rz) > 1 && Math.max(...rz) < 5);
+  assert.ok(Math.min(...rz) > -0.01);
+});
+
+test('resistance grows toward the edges instead of snapping to them', () => {
+  const peak = deg => Math.max(...sweep('roll', deg, 12, 300).out.map(o => Math.abs(o.ry)));
+  const small = peak(5), medium = peak(20), large = peak(90);
+  assert.ok(small > 0.5, `small turns still float, got ${small}`);
+  assert.ok(medium / 20 < small / 5, 'bigger turns meet more resistance');
+  assert.ok(large < 10, `the limit is approached, not hit, got ${large}`);
 });
 
 test('pushing the phone sideways leaves the card behind, within limits', () => {
@@ -61,38 +77,19 @@ test('pushing the phone sideways leaves the card behind, within limits', () => {
   for (let i = 0; i < 6; i++) x = s.step(1 / 60).dx;
   assert.ok(x < -1, `card drifts left on screen, got ${x}`);
   s.accelerate(0, 30);
-  for (let i = 0; i < 30; i++) assert.ok(Math.abs(s.step(1 / 60).dy) < 22);
+  for (let i = 0; i < 30; i++) assert.ok(Math.abs(s.step(1 / 60).dy) < 20);
   s.accelerate(0, 0);
   for (let i = 0; i < 600; i++) s.step(1 / 60);
   assert.equal(s.moving, false);
 });
 
-test('resistance grows toward the edges instead of snapping to them', () => {
-  const peakFor = deg => {
-    const s = createSway();
-    s.orient(0, 0);
-    let peak = 0;
-    for (let i = 0; i < 300; i++) {
-      s.orient(0, deg * Math.min(1, i / 12));
-      peak = Math.max(peak, Math.abs(s.step(1 / 60).ry));
-    }
-    return peak;
-  };
-  const small = peakFor(5), medium = peakFor(20), large = peakFor(90);
-  assert.ok(small > 0.5, `small turns still float, got ${small}`);
-  assert.ok(medium / 20 < small / 5, 'bigger turns meet more resistance');
-  assert.ok(large < 9, `the limit is approached, not hit, got ${large}`);
-});
-
-test('a sensor wrap near vertical does not fling the card', () => {
-  const s = createSway();
-  s.orient(0, 175);
-  s.orient(0, -175); // 10 degrees, across the wrap
-  assert.ok(Math.abs(s.step(1 / 60).ry) < 11);
-  const t = createSway();
-  t.orient(10, 80);
-  t.orient(170, -80); // axes flip as the phone passes upright
-  assert.ok(Math.abs(t.step(1 / 60).rx) < 1 && Math.abs(t.step(1 / 60).ry) < 1);
+test('turns are read from whole orientations, so the upright position does not shake', () => {
+  const close = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.05);
+  assert.ok(close(turnBetween(orientationMatrix(0, 40, 0), orientationMatrix(0, 42, 0)), [2, 0, 0]));
+  assert.ok(close(turnBetween(orientationMatrix(0, 40, 0), orientationMatrix(0, 40, 2)), [0, 2, 0]));
+  assert.ok(close(turnBetween(orientationMatrix(0, 0, 0), orientationMatrix(2, 0, 0)), [0, 0, 2]));
+  // Upright, the sensor can trade alpha for gamma: a large swing in the angles, but no real turn.
+  assert.ok(close(turnBetween(orientationMatrix(0, 89.9, 0), orientationMatrix(20, 89.9, -20)), [0, 0, 0]));
 });
 
 test('device axes follow the screen rotation', () => {
@@ -105,23 +102,33 @@ test('device axes follow the screen rotation', () => {
 test('events animate the card and the loop stops once it settles', () => {
   const win = fakeWindow(), sways = [];
   initMotion({ target: win, onSway: (...a) => sways.push(a) });
-  win.emit('deviceorientation', { beta: 30, gamma: 0 });
-  win.run(50);
-  win.emit('deviceorientation', { beta: 50, gamma: 0 });
+  win.emit('deviceorientation', { alpha: 0, beta: 30, gamma: 0 });
+  win.emit('deviceorientation', { alpha: 0, beta: 30, gamma: 0 });
+  for (let b = 32; b <= 50; b += 2) { win.emit('deviceorientation', { alpha: 0, beta: b, gamma: 0 }); win.run(17); }
   win.emit('devicemotion', { acceleration: { x: 3, y: 0, z: 0 } });
   win.run(100);
-  assert.ok(peak(sways, 0) > 5);
-  assert.ok(peak(sways, 2) > 1);
+  assert.ok(Math.max(...sways.map(s => s[0])) > 3, 'leans');
+  assert.ok(Math.max(...sways.map(s => Math.abs(s[3]))) > 0.5, 'shifts');
+  assert.ok(Math.max(...sways.map(s => Math.abs(s[1]))) < 0.01, 'a pure tilt does not roll');
   win.run(10000);
   assert.ok(win.idle, 'no frames requested at rest');
-  assert.ok(Math.abs(sways.at(-1)[0]) < 0.1 && Math.abs(sways.at(-1)[2]) < 0.1);
+  assert.ok(sways.at(-1).every(v => Math.abs(v) < 0.1));
+});
+
+test('a sensor jump is ignored', () => {
+  const win = fakeWindow(), sways = [];
+  initMotion({ target: win, onSway: (...a) => sways.push(a) });
+  win.emit('deviceorientation', { alpha: 0, beta: 30, gamma: 0 });
+  win.emit('deviceorientation', { alpha: 170, beta: 30, gamma: 0 });
+  win.run(100);
+  assert.equal(sways.length, 0);
 });
 
 test('while disabled the card stays still', () => {
   const win = fakeWindow(), sways = [];
   initMotion({ target: win, enabled: () => false, onSway: (...a) => sways.push(a) });
-  win.emit('deviceorientation', { beta: 10, gamma: 10 });
-  win.emit('deviceorientation', { beta: 50, gamma: 10 });
+  win.emit('deviceorientation', { alpha: 0, beta: 10, gamma: 10 });
+  win.emit('deviceorientation', { alpha: 0, beta: 20, gamma: 10 });
   win.emit('deviceorientation', { beta: null, gamma: null });
   win.run(100);
   assert.ok(sways.every(s => s.every(v => v === 0)));

@@ -67,7 +67,7 @@ card.addEventListener("pointerleave", () => {
 
 const motion = initMotion({
   enabled: () => !!slab && !reduced.matches && !card.hasAttribute("data-flipping"),
-  onSway: (rx, ry, dx, dy) => slab?.setSway(rx, ry, dx, dy),
+  onSway: (rx, ry, rz, dx, dy) => slab?.setSway(rx, ry, rz, dx, dy),
 });
 
 const magnets = new Map();
