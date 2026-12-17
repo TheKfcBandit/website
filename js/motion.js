@@ -1,18 +1,25 @@
 // Make the card drag behind the phone, as if it were floating in oil: when the
 // phone turns, twists or moves, the card lags behind and eases back without rebounding.
 
-// Springs are overdamped (no bounce) and stiffen as they stretch (reach: where the
-// resistance has doubled); what is shown eases into its limit, so small motions
-// float freely but the edges are hard to reach.
+// Springs are overdamped (no bounce) and stiffen sharply as they stretch (reach: where
+// the resistance has tripled); what is shown follows the motion up to half its limit,
+// then is squeezed hard, so small motions float freely but the edges are hard to reach.
 const TURN = { stiffness: 9, damping: 7.5, reach: 6, gain: 0.4, max: 10 };    // lean, degrees
-const TWIST = { stiffness: 9, damping: 7.5, reach: 10, gain: 0.35, max: 5 };   // in-plane spin, degrees
+const TWIST = { stiffness: 9, damping: 7.5, reach: 6, gain: 0.15, max: 2 };   // in-plane spin, degrees
 const SHIFT = { stiffness: 16, damping: 9, reach: 14, push: 140, max: 20 };    // offset, px
 const STEP = 1 / 120;
 const GLITCH = 25; // degrees in one reading: a sensor jump, not a real turn
 
 const RAD = Math.PI / 180;
-const resist = (x, reach) => x * (1 + (x / reach) ** 2);
-const ease = (v, max) => max * Math.tanh(v / max);
+const resist = (x, reach) => {
+  const u = (x / reach) ** 2;
+  return x * (1 + u + u * u);
+};
+const ease = (v, max) => {
+  const knee = max / 2, a = Math.abs(v);
+  if (a <= knee) return v;
+  return Math.sign(v) * (knee + (max - knee) * Math.tanh((a - knee) / (max - knee) / 2.5));
+};
 
 // Device x/y onto the screen as it is currently rotated. Returns [right, up].
 export function toScreen(x, y, angle) {
@@ -51,7 +58,10 @@ export function turnBetween(a, b) {
 }
 
 // Damping rises with the spring's local stiffness, so it stays overdamped even when stretched.
-const thick = (x, reach) => Math.sqrt(1 + 3 * (x / reach) ** 2);
+const thick = (x, reach) => {
+  const u = (x / reach) ** 2;
+  return Math.sqrt(1 + 3 * u + 5 * u * u);
+};
 
 function spring(s, target, c, h) {
   const gap = target - s.x;
